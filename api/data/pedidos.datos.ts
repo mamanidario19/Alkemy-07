@@ -72,7 +72,10 @@ export async function confirmarPedidoEnDatos(
       ({ producto, cantidad }) => cantidad > producto.stock,
     );
     if (insuficiente) {
-      throw new ErrorHttp(409, `Stock insuficiente para el producto ${insuficiente.producto.id}`);
+      throw new ErrorHttp(
+        409,
+        `Stock insuficiente para "${insuficiente.producto.nombre}" (disponible: ${String(insuficiente.producto.stock)})`,
+      );
     }
 
     const ahora = new Date().toISOString();
