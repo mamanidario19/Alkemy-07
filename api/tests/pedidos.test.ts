@@ -96,7 +96,9 @@ describe('RF3 · Armado y confirmación de pedido validando stock', () => {
       .send({ cooperativaId: 1, items: [{ productoId: 1, cantidad: 999 }] });
 
     expect(respuesta.status).toBe(409);
-    expect(typeof respuesta.body.error).toBe('string');
+    expect(respuesta.body.error).toBe(
+      'Stock insuficiente para "Poncho de llama tejido a mano" (disponible: 5)',
+    );
 
     const despues = await repositorio.leer();
     expect(despues.pedidos).toEqual(antes.pedidos);
@@ -114,7 +116,9 @@ describe('RF3 · Armado y confirmación de pedido validando stock', () => {
       .send({ cooperativaId: 1, items: [{ productoId: 3, cantidad: 1 }] });
 
     expect(respuesta.status).toBe(409);
-    expect(typeof respuesta.body.error).toBe('string');
+    expect(respuesta.body.error).toBe(
+      'Stock insuficiente para "Vasija de cerámica negra" (disponible: 0)',
+    );
 
     const despues = await repositorio.leer();
     expect(despues.pedidos).toEqual(antes.pedidos);
