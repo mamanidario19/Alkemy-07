@@ -1,0 +1,830 @@
+openapi: 3.1.0
+info:
+  title: Feria Andina API
+  version: 0.1.0
+  description: >-
+    Contrato base del MVP de Feria Andina (cooperativa Manos de la Quebrada).
+    Cada historia de usuario (RF1–RF5) incorpora sus endpoints en su propio PR
+    manteniendo los esquemas y códigos de error acordados en AGENTS.md.
+servers:
+  - url: http://localhost:3000/api
+    description: Entorno de desarrollo local
+
+tags:
+  - name: Sistema
+    description: Verificación de estado del servicio
+  - name: Sesion
+    description: Inicio, cierre y consulta de sesión
+  - name: Productos
+    description: Catálogo público y ABM de productos con stock por cooperativa (RF2)
+  - name: Pedidos
+    description: Armado, consulta y cambio de estado de pedidos (RF3–RF4)
+  - name: Ventas
+    description: Panel de ventas agrupadas por producto y por mes para cooperativas (RF5)
+
+paths:
+  /salud:
+    get:
+      tags:
+        - Sistema
+      summary: Verifica que la API está operativa
+      operationId: obtenerSalud
+      responses:
+        '200':
+          description: Servicio disponible
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SaludRespuesta'
+        '500':
+          description: Error interno del servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+
+  /sesion/iniciar:
+    post:
+      tags:
+        - Sesion
+      summary: Inicia sesión
+      description: >-
+        Autentica con email y clave. Si son válidas, crea una cookie de sesión
+        httpOnly (JWT, 1h) y devuelve la identidad pública del usuario. El rol
+        (cooperativa o comprador) se obtiene del registro del usuario.
+      operationId: iniciarSesion
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginSolicitud'
+      responses:
+        '200':
+          description: Sesión iniciada correctamente
+          headers:
+            Set-Cookie:
+              description: Cookie `sesion` httpOnly (JWT, 1h, SameSite=Lax).
+              schema:
+                type: string
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SesionRespuesta'
+        '400':
+          description: >-
+            Credenciales inválidas (parámetros faltantes, inválidos o no
+            coincidentes; respuesta genérica sin dar pistas).
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '500':
+          description: Error interno del servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+
+  /sesion/cerrar:
+    post:
+      tags:
+        - Sesion
+      summary: Cierra la sesión actual
+      operationId: cerrarSesion
+      responses:
+        '200':
+          description: Sesión cerrada (idempotente)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/CierreSesionRespuesta'
+        '500':
+          description: Error interno del servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+
+  /sesion/actual:
+    get:
+      tags:
+        - Sesion
+      summary: Obtiene la sesión actual
+      operationId: obtenerSesionActual
+      security:
+        - cookieSesion: []
+      responses:
+        '200':
+          description: Sesión vigente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SesionRespuesta'
+        '401':
+          description: No autenticado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '500':
+          description: Error interno del servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+
+  /productos:
+    get:
+      tags:
+        - Productos
+      summary: Lista productos activos del catálogo
+      description: >-
+        Devuelve los productos activos del catálogo (200 con [] si no existen).
+        Permite filtrar opcionalmente por cooperativaId.
+      operationId: listarProductos
+      parameters:
+        - name: cooperativaId
+          in: query
+          required: false
+          description: Identificador de cooperativa para filtrar el catálogo
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Lista de productos activos
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Producto'
+        '400':
+          description: Parámetro de filtro inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '500':
+          description: Error interno del servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+
+    post:
+      tags:
+        - Productos
+      summary: Da de alta un nuevo producto en la cooperativa autenticada
+      operationId: crearProducto
+      security:
+        - cookieSesion: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductoEntrada'
+      responses:
+        '201':
+          description: Producto creado correctamente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Producto'
+        '400':
+          description: Datos inválidos o campos no permitidos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '401':
+          description: No autenticado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '403':
+          description: Rol sin permisos para administrar productos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '500':
+          description: Error interno del servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+
+  /productos/{id}:
+    put:
+      tags:
+        - Productos
+      summary: Actualiza un producto activo de la cooperativa autenticada
+      operationId: actualizarProducto
+      security:
+        - cookieSesion: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Identificador numérico del producto
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ProductoEntrada'
+      responses:
+        '200':
+          description: Producto actualizado correctamente
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Producto'
+        '400':
+          description: Parámetro de ruta o cuerpo inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '401':
+          description: No autenticado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '403':
+          description: Rol sin permisos para administrar productos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '404':
+          description: Producto inexistente, dado de baja o perteneciente a otra cooperativa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '500':
+          description: Error interno del servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+
+    delete:
+      tags:
+        - Productos
+      summary: Da de baja lógica un producto activo de la cooperativa autenticada
+      operationId: darDeBajaProducto
+      security:
+        - cookieSesion: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Identificador numérico del producto
+          schema:
+            type: integer
+            minimum: 1
+      responses:
+        '200':
+          description: Producto dado de baja lógica (activo = false)
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Producto'
+        '400':
+          description: Identificador de producto inválido
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '401':
+          description: No autenticado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '403':
+          description: Rol sin permisos para administrar productos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '404':
+          description: Producto inexistente, ya dado de baja o perteneciente a otra cooperativa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '500':
+          description: Error interno del servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+
+  /pedidos:
+    get:
+      tags:
+        - Pedidos
+      summary: Lista los pedidos visibles según el rol autenticado
+      description: >-
+        Devuelve únicamente los pedidos de la cooperativa autenticada (rol cooperativa)
+        o los pedidos creados por el comprador autenticado (rol comprador), ordenados
+        del más reciente al más antiguo. Responde 200 con [] cuando no existen pedidos.
+      operationId: listarPedidos
+      security:
+        - cookieSesion: []
+      responses:
+        '200':
+          description: Lista de pedidos del usuario autenticado
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/Pedido'
+        '401':
+          description: No autenticado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '500':
+          description: Error interno del servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+
+    post:
+      tags:
+        - Pedidos
+      summary: Confirma un pedido de un comprador validando stock
+      description: >-
+        Crea un pedido en estado recibido para una cooperativa. Valida que todos
+        los productos existan, estén activos y pertenezcan a la cooperativa, y
+        que haya stock suficiente. Si alguna validación de referencia falla
+        responde 400; si falta stock responde 409 sin crear el pedido ni
+        modificar stock. El compradorId se toma de la sesión autenticada.
+      operationId: confirmarPedido
+      security:
+        - cookieSesion: []
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CrearPedidoSolicitud'
+      responses:
+        '201':
+          description: Pedido creado en estado recibido y stock descontado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pedido'
+        '400':
+          description: Parámetros/cuerpo inválidos o referencias de cooperativa/producto inválidas
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '401':
+          description: No autenticado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '403':
+          description: Rol sin permisos para confirmar pedidos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '409':
+          description: Stock insuficiente para uno o más productos; no se crea pedido ni se modifica stock
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '500':
+          description: Error interno del servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+
+  /pedidos/{id}/estado:
+    patch:
+      tags:
+        - Pedidos
+      summary: Cambia el estado de un pedido de la cooperativa autenticada
+      description: >-
+        Solo permite avanzar en el orden estricto recibido -> preparado -> entregado.
+        Registra la nueva fecha y hora en actualizadoEn. Si el pedido no existe o
+        pertenece a otra cooperativa responde 404.
+      operationId: cambiarEstadoPedido
+      security:
+        - cookieSesion: []
+      parameters:
+        - name: id
+          in: path
+          required: true
+          description: Identificador numérico del pedido
+          schema:
+            type: integer
+            minimum: 1
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/CambiarEstadoPedidoSolicitud'
+      responses:
+        '200':
+          description: Estado actualizado con fecha y hora registradas en actualizadoEn
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/Pedido'
+        '400':
+          description: Parámetro de ruta inválido, cuerpo inválido o transición de estado no permitida
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '401':
+          description: No autenticado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '403':
+          description: Rol sin permisos para cambiar estados de pedidos
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '404':
+          description: Pedido inexistente o perteneciente a otra cooperativa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '500':
+          description: Error interno del servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+
+  /ventas/resumen:
+    get:
+      tags:
+        - Ventas
+      summary: Obtiene el resumen de ventas por producto y por mes de la cooperativa autenticada
+      description: >-
+        Agrega los pedidos confirmados (recibido, preparado y entregado) pertenecientes
+        exclusivamente a la cooperativa de la sesión autenticada, agrupados por mes
+        (AAAA-MM) y producto. Devuelve 200 con [] si la cooperativa no registra ventas.
+      operationId: obtenerResumenVentas
+      security:
+        - cookieSesion: []
+      responses:
+        '200':
+          description: Ventas agregadas por producto y por mes (o [] si no hay ventas)
+          content:
+            application/json:
+              schema:
+                type: array
+                items:
+                  $ref: '#/components/schemas/VentaProductoMes'
+        '401':
+          description: No autenticado
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '403':
+          description: Rol sin permisos para consultar ventas de cooperativa
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+        '500':
+          description: Error interno del servidor
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/ErrorRespuesta'
+
+components:
+  securitySchemes:
+    cookieSesion:
+      type: apiKey
+      in: cookie
+      name: sesion
+
+  schemas:
+    SaludRespuesta:
+      type: object
+      additionalProperties: false
+      required:
+        - estado
+        - servicio
+        - timestamp
+      properties:
+        estado:
+          type: string
+          enum: [ok]
+        servicio:
+          type: string
+          example: feria-andina-api
+        timestamp:
+          type: string
+          format: date-time
+
+    ErrorRespuesta:
+      type: object
+      additionalProperties: false
+      required:
+        - error
+      properties:
+        error:
+          type: string
+          example: Error interno del servidor
+
+    RolUsuario:
+      type: string
+      enum:
+        - cooperativa
+        - comprador
+
+    Cooperativa:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - nombre
+        - localidad
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        nombre:
+          type: string
+        localidad:
+          type: string
+
+    UsuarioPublico:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - nombre
+        - email
+        - rol
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        nombre:
+          type: string
+        email:
+          type: string
+          format: email
+        rol:
+          $ref: '#/components/schemas/RolUsuario'
+        cooperativaId:
+          type: integer
+          minimum: 1
+          description: Presente únicamente cuando el rol es cooperativa
+
+    LoginSolicitud:
+      type: object
+      additionalProperties: false
+      required:
+        - email
+        - clave
+      properties:
+        email:
+          type: string
+          format: email
+        clave:
+          type: string
+          minLength: 1
+
+    SesionRespuesta:
+      type: object
+      additionalProperties: false
+      required:
+        - usuario
+      properties:
+        usuario:
+          $ref: '#/components/schemas/UsuarioPublico'
+
+    CierreSesionRespuesta:
+      type: object
+      additionalProperties: false
+      required:
+        - sesionCerrada
+      properties:
+        sesionCerrada:
+          type: boolean
+          enum: [true]
+
+    Producto:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - cooperativaId
+        - nombre
+        - categoria
+        - precio
+        - stock
+        - activo
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        cooperativaId:
+          type: integer
+          minimum: 1
+        nombre:
+          type: string
+        categoria:
+          type: string
+        precio:
+          type: number
+          minimum: 0
+        stock:
+          type: integer
+          minimum: 0
+        activo:
+          type: boolean
+
+    ProductoEntrada:
+      type: object
+      additionalProperties: false
+      required:
+        - nombre
+        - categoria
+        - precio
+        - stock
+      properties:
+        nombre:
+          type: string
+          minLength: 1
+          maxLength: 120
+        categoria:
+          type: string
+          minLength: 1
+          maxLength: 60
+        precio:
+          type: number
+          minimum: 0
+        stock:
+          type: integer
+          minimum: 0
+
+    ItemPedidoSolicitud:
+      type: object
+      additionalProperties: false
+      required:
+        - productoId
+        - cantidad
+      properties:
+        productoId:
+          type: integer
+          minimum: 1
+        cantidad:
+          type: integer
+          minimum: 1
+
+    CrearPedidoSolicitud:
+      type: object
+      additionalProperties: false
+      required:
+        - cooperativaId
+        - items
+      properties:
+        cooperativaId:
+          type: integer
+          minimum: 1
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ItemPedidoSolicitud'
+
+    EstadoPedido:
+      type: string
+      enum:
+        - recibido
+        - preparado
+        - entregado
+
+    CambiarEstadoPedidoSolicitud:
+      type: object
+      additionalProperties: false
+      required:
+        - estado
+      properties:
+        estado:
+          $ref: '#/components/schemas/EstadoPedido'
+
+    ItemPedido:
+      type: object
+      additionalProperties: false
+      required:
+        - productoId
+        - nombreProducto
+        - cantidad
+        - precioUnitario
+      properties:
+        productoId:
+          type: integer
+          minimum: 1
+        nombreProducto:
+          type: string
+        cantidad:
+          type: integer
+          minimum: 1
+        precioUnitario:
+          type: number
+          minimum: 0
+
+    Pedido:
+      type: object
+      additionalProperties: false
+      required:
+        - id
+        - cooperativaId
+        - compradorId
+        - estado
+        - items
+        - total
+        - creadoEn
+        - actualizadoEn
+      properties:
+        id:
+          type: integer
+          minimum: 1
+        cooperativaId:
+          type: integer
+          minimum: 1
+        compradorId:
+          type: integer
+          minimum: 1
+        estado:
+          $ref: '#/components/schemas/EstadoPedido'
+        items:
+          type: array
+          minItems: 1
+          items:
+            $ref: '#/components/schemas/ItemPedido'
+        total:
+          type: number
+          minimum: 0
+        creadoEn:
+          type: string
+          format: date-time
+        actualizadoEn:
+          type: string
+          format: date-time
+
+    VentaProductoMes:
+      type: object
+      additionalProperties: false
+      required:
+        - mes
+        - productoId
+        - nombreProducto
+        - cantidadVendida
+        - totalVendido
+      properties:
+        mes:
+          type: string
+          pattern: '^\d{4}-\d{2}$'
+          example: '2026-12'
+          description: Mes de la venta en formato AAAA-MM (UTC a partir de creadoEn)
+        productoId:
+          type: integer
+          minimum: 1
+        nombreProducto:
+          type: string
+        cantidadVendida:
+          type: integer
+          minimum: 1
+        totalVendido:
+          type: number
+          minimum: 0
